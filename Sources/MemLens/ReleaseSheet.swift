@@ -10,6 +10,7 @@ struct ReleaseSheet: View {
     @State private var checked = Set<String>()
     @State private var status: String?
     @State private var working = false
+    @State private var confirmQuit = false
 
     private var candidates: [Row] {
         ProcessGrouper.rows(from: monitor.processes, grouped: true, query: "")
@@ -58,13 +59,7 @@ struct ReleaseSheet: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         Button(tr("退出所选应用", "Quit Selected Apps")) {
-                            working = true
-                            status = tr("正在退出…", "Quitting…")
-                            monitor.quitApps(selected) { msg in
-                                status = msg
-                                working = false
-                                checked.removeAll()
-                            }
+                            confirmQuit = true
                         }
                         .disabled(selected.isEmpty || working)
                     }
@@ -108,6 +103,23 @@ struct ReleaseSheet: View {
         }
         .padding(20)
         .frame(width: 580)
+        .confirmationDialog(tr("退出所选应用?", "Quit Selected Apps?"),
+                            isPresented: Binding(get: { confirmQuit }, set: { if !$0 { confirmQuit = false } }),
+                            presenting: selected.count) { _ in
+            Button(tr("退出", "Quit"), role: .destructive) {
+                working = true
+                status = tr("正在退出…", "Quitting…")
+                monitor.quitApps(selected) { msg in
+                    status = msg
+                    working = false
+                    checked.removeAll()
+                }
+            }
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+        } message: { count in
+            Text(tr("将退出 \(count) 个应用,预计释放约 \(fmtBytes(selectedBytes))。有未保存文档的应用会提示你保存。",
+                    "Quits \(count) app(s), freeing about \(fmtBytes(selectedBytes)). Apps with unsaved documents will ask you to save."))
+        }
     }
 
     private func binding(for id: String) -> Binding<Bool> {

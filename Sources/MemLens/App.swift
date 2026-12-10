@@ -55,6 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let w = n.object as? NSWindow, Self.isMainWindow(w), Self.hidesToMenuBar else { return }
             Self.setDockIconVisible(false)
         })
+        // 在设置里关掉菜单栏图标时恢复 Dock 图标:否则窗口正隐藏着时,应用既没有窗口也没有菜单栏入口
+        observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            if !UserDefaults.standard.bool(forKey: Prefs.showMenuBarKey) {
+                Self.setDockIconVisible(true)
+            }
+        })
     }
 
     /// 关掉主窗口后菜单栏图标继续工作

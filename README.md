@@ -11,7 +11,7 @@
 - **系统进程也能看到**:root 等其他用户的进程普通权限读不到,自动用系统自带的 `top` 补齐(结果缓存几秒以节省 CPU,可在设置里关闭)。
 - **释放内存**:
   - 退出 / 强制退出选中的应用或进程(右键菜单或工具栏);属于系统的进程可用管理员密码结束;`kernel_task`、`WindowServer`、`loginwindow` 等关键进程受保护。
-  - 「释放内存」面板:勾选不用的应用一键退出,显示预计释放量;运行 `purge` 清理磁盘缓存;操作后显示前后对比。
+  - 「释放内存」面板:勾选不用的应用,确认后一键退出,显示预计释放量;运行 `purge` 清理磁盘缓存;操作后显示前后对比。
 - **菜单栏**:显示内存图标和已使用百分比,点开看内存条、压力和占用最多的应用,可直接打开「释放内存」面板或清理缓存;最小化或关闭窗口时隐藏到菜单栏,不占 Dock(可关闭)。
 - 中英文界面,跟随系统或手动切换。
 
@@ -22,7 +22,7 @@
 - **Who is using memory**: every process with Memory (phys_footprint), Resident, share of RAM, process count, PID and user — sortable and searchable.
 - **Group by app**: all helper processes of an app collapse into one row, expandable on macOS 14+.
 - **System processes included**: processes owned by root or other users are filled in via the built-in `top`, cached for a few seconds to save CPU (can be turned off).
-- **Free memory**: quit / force quit apps or processes (with an admin prompt for system processes; critical processes are protected); a Free Memory panel to quit several apps at once and run `purge`, with a before/after comparison.
+- **Free memory**: quit / force quit apps or processes (with an admin prompt for system processes; critical processes are protected); a Free Memory panel to quit several apps at once (confirmed first) and run `purge`, with a before/after comparison.
 - **Menu bar** item with an icon and used %, pressure and top apps, plus shortcuts to the Free Memory panel and purge; minimizing or closing the window hides the app to the menu bar with no Dock icon (optional).
 - Chinese and English UI.
 

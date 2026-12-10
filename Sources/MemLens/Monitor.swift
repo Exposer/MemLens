@@ -108,6 +108,7 @@ final class MemoryMonitor: ObservableObject {
     /// 退出一批应用(优雅退出,有未保存文档的应用会自己弹窗询问)
     func quitApps(_ rows: [Row], completion: @escaping (String) -> Void) {
         let before = memory
+        queue.async { [weak self] in self?.topSampler.invalidate() }   // 进程表变了,下一轮直接用新的 top 结果
         for r in rows {
             if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }
         }

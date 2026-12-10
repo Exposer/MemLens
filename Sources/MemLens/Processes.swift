@@ -55,8 +55,9 @@ enum ProcessScanner {
     }
 
     static func scan(apps: [pid_t: AppMeta], top: TopSampler?) -> [ProcInfo] {
-        var users: [uid_t: String] = [:]
         var result: [ProcInfo] = []
+        // proc_pid_rusage 只能读当前用户自己的进程;其他用户先标记 unavailable,交给 top 补齐
+        let mine = uid_t(geteuid())
 
         for kp in listKinfo() {
             let pid = kp.kp_proc.p_pid
@@ -69,13 +70,11 @@ enum ProcessScanner {
                 ?? (path.isEmpty ? nil : appBundlePath(fromExecutable: path))
             let isBundleMain = meta != nil && bundle != nil && meta?.bundlePath == bundle
             let appName = meta?.name ?? bundle.map { BundleNameCache.shared.name(for: $0) }
-
-            let user: String
-            if let u = users[uid] { user = u } else { user = userName(uid); users[uid] = user }
+            let user = userName(uid)
 
             var fp: UInt64 = 0, rs: UInt64 = 0
             var src = ProcInfo.Source.unavailable
-            if let u = rusage(pid) { fp = u.footprint; rs = u.resident; src = .direct }
+            if uid == mine, let u = rusage(pid) { fp = u.footprint; rs = u.resident; src = .direct }
 
             result.append(ProcInfo(pid: pid, ppid: kp.kp_eproc.e_ppid, uid: uid, user: user,
                                    name: name.isEmpty ? "pid \(pid)" : name, path: path,
@@ -134,9 +133,17 @@ enum ProcessScanner {
         return (info.ri_phys_footprint, info.ri_resident_size)
     }
 
+    /// uid → 用户名。uid 到名字的映射基本不变,全局缓存,避免每次扫描对每个进程都查 getpwuid
+    private static let userLock = NSLock()
+    private static var userCache: [uid_t: String] = [:]
+
     private static func userName(_ uid: uid_t) -> String {
-        if let pw = getpwuid(uid), let n = pw.pointee.pw_name { return String(cString: n) }
-        return String(uid)
+        userLock.lock(); defer { userLock.unlock() }
+        if let n = userCache[uid] { return n }
+        let n: String
+        if let pw = getpwuid(uid), let s = pw.pointee.pw_name { n = String(cString: s) } else { n = String(uid) }
+        userCache[uid] = n
+        return n
     }
 
     /// 系统自带的 top 能读到所有进程的 MEM(与活动监视器同口径)

@@ -22,8 +22,12 @@
 - Selecting a group together with its child processes no longer signals them twice or lists them twice in the quit dialog / 同时选中分组和它的子进程时,不再重复发送信号、确认框里也不再重复列出
 - Apps with a single process no longer show an expand arrow that only repeats the same row / 只有一个进程的应用不再显示展开箭头(展开后只是重复同一行)
 - "Quit Selected" is disabled when the selection no longer matches any row (process exited or grouping switched) / 选中项已不在表中(进程已退出或切换了分组)时,「退出所选」会变灰
+- Turning off the menu bar item while the main window was hidden left the app with no window, no Dock icon and no menu bar item, so it could not be reached again; the Dock icon now comes back as soon as the menu bar item is turned off / 在主窗口隐藏时关掉菜单栏图标,会让应用既没有窗口、也没有 Dock 图标和菜单栏入口,再也打不开;现在一关掉菜单栏图标就恢复 Dock 图标
+- The Free Memory panel's "Quit Selected Apps" quits apps without asking; it now shows a confirmation with the app count and estimated freed memory first / 「释放内存」面板的「退出所选应用」原本不确认就直接退出;现在先显示应用数量和预计释放量的确认框
 
 ### Changed / 改进
 - The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
 - The Free Memory toolbar button now shows its title, and the menu bar panel has a "Free Memory…" button that opens it directly / 工具栏的「释放内存」按钮现在显示文字,菜单栏面板新增「释放内存…」按钮可直接打开该面板
 - `top` results are cached for up to 10 s (re-run early when new system processes appear) instead of running on every refresh, cutting background CPU use / `top` 结果最多缓存 10 秒(出现新的系统进程时提前重跑),不再每次刷新都运行,降低后台 CPU 占用
+- User names are cached per uid instead of being looked up with `getpwuid` for all ~800 processes on every refresh, and processes of other users skip the `proc_pid_rusage` call that can only fail; fewer syscalls and no more "Retrieve User by ID" log flood / 用户名按 uid 全局缓存,不再每次刷新对所有约 800 个进程调用 `getpwuid`;其他用户的进程也跳过必然失败的 `proc_pid_rusage`,系统调用更少,也不再刷屏「Retrieve User by ID」日志
+- The cached `top` result is dropped after quitting apps, so system-process numbers update right away / 退出应用后立即作废 `top` 缓存,系统进程的数值马上更新
