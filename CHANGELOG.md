@@ -12,6 +12,7 @@
 - Free Memory panel: quit several apps at once and purge the disk cache, with a before/after comparison / 「释放内存」面板:批量退出应用、清理磁盘缓存,显示前后对比
 - Menu bar item with used %, pressure and top apps / 菜单栏显示已使用百分比、压力和占用最多的应用
 - Chinese and English UI / 中英文界面
+- Minimize or close the main window to the menu bar: the Dock icon is hidden until the window is reopened from the menu bar item (can be turned off in Settings) / 最小化或关闭主窗口时隐藏到菜单栏:Dock 图标随之隐藏,从菜单栏重新打开窗口时恢复(可在设置里关闭)
 
 ### Fixed / 修复
 - Build failed with the macOS 13 deployment target: the expandable table now needs macOS 14 and falls back to a flat table on macOS 13 / 以 macOS 13 为目标时编译失败:可展开的分组表格改为仅在 macOS 14+ 使用,macOS 13 上退化为平铺表格
