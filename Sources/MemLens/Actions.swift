@@ -1,0 +1,112 @@
+import Foundation
+import AppKit
+import Darwin
+
+enum KillResult {
+    case ok
+    case protected([String])     // 系统关键进程,拒绝操作
+    case needsAdmin([pid_t])     // 属于 root / 其他用户,需要管理员权限
+}
+
+enum ProcessKiller {
+    /// 结束这些进程会让系统崩溃或注销,一律不允许
+    static let protectedNames: Set<String> = ["kernel_task", "launchd", "WindowServer", "loginwindow", "logind", "opendirectoryd"]
+
+    static func isProtected(pid: pid_t, name: String) -> Bool {
+        pid <= 1 || pid == getpid() || protectedNames.contains(name)
+    }
+
+    static func protectedNames(in rows: [Row], lookup: [pid_t: ProcInfo]) -> [String] {
+        var names: [String] = []
+        for r in rows {
+            for pid in r.pids {
+                let n = lookup[pid]?.name ?? r.name
+                if isProtected(pid: pid, name: n) { names.append(n) }
+            }
+        }
+        return names
+    }
+
+    /// 退出 / 强制退出。应用优先走 NSRunningApplication(让它有机会保存),其余发信号。
+    static func quit(_ rows: [Row], force: Bool, lookup: [pid_t: ProcInfo]) -> KillResult {
+        let blocked = protectedNames(in: rows, lookup: lookup)
+        if !blocked.isEmpty { return .protected(blocked) }
+
+        var denied: [pid_t] = []
+        var signaled = Set<pid_t>()
+        for r in rows {
+            var handledByApp = false
+            if let ap = r.appPID, let app = NSRunningApplication(processIdentifier: ap) {
+                handledByApp = force ? app.forceTerminate() : app.terminate()
+            }
+            // 正常退出应用时,Helper 会跟着主进程一起退出,不必逐个发信号
+            if handledByApp && !force { continue }
+            for pid in r.pids where (pid != r.appPID || !handledByApp) && signaled.insert(pid).inserted {
+                if kill(pid, force ? SIGKILL : SIGTERM) != 0 && errno == EPERM { denied.append(pid) }
+            }
+        }
+        return denied.isEmpty ? .ok : .needsAdmin(denied)
+    }
+
+    static func adminKill(_ pids: [pid_t], force: Bool, completion: @escaping (Bool, String) -> Void) {
+        let list = pids.map(String.init).joined(separator: " ")
+        AdminRunner.run("/bin/kill \(force ? "-9" : "-15") \(list)", completion: completion)
+    }
+}
+
+/// 用系统的授权对话框以管理员身份执行一条命令(osascript … with administrator privileges)
+enum AdminRunner {
+    static func run(_ shell: String, completion: @escaping (Bool, String) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let escaped = shell.replacingOccurrences(of: "\\", with: "\\\\")
+                               .replacingOccurrences(of: "\"", with: "\\\"")
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+            let err = Pipe()
+            p.standardError = err
+            p.standardOutput = FileHandle.nullDevice
+            var ok = false
+            var msg = ""
+            do {
+                try p.run()
+                let data = err.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                ok = p.terminationStatus == 0
+                msg = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                if msg.contains("-128") { msg = tr("已取消", "Cancelled") }
+            } catch {
+                msg = error.localizedDescription
+            }
+            DispatchQueue.main.async { completion(ok, msg) }
+        }
+    }
+}
+
+enum RowTools {
+    static func reveal(_ row: Row) {
+        let p = row.iconPath ?? row.path
+        guard !p.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
+    }
+
+    static func copyPIDs(_ rows: [Row]) {
+        let s = rows.flatMap(\.pids).map(String.init).joined(separator: " ")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+/// 应用图标缓存(只在主线程用)
+final class IconCache {
+    static let shared = IconCache()
+    private var cache: [String: NSImage] = [:]
+
+    func icon(for path: String) -> NSImage {
+        if let i = cache[path] { return i }
+        let i = NSWorkspace.shared.icon(forFile: path)
+        i.size = NSSize(width: 32, height: 32)
+        cache[path] = i
+        return i
+    }
+}

@@ -1,0 +1,116 @@
+import Foundation
+import AppKit
+
+struct HistoryPoint: Identifiable {
+    let id = UUID()
+    let date: Date
+    let usedPercent: Double
+    let pressurePercent: Double
+}
+
+/// 定时采样系统内存和进程列表。扫描在后台串行队列里做,结果回到主线程发布。
+final class MemoryMonitor: ObservableObject {
+    @Published private(set) var memory: MemorySnapshot?
+    @Published private(set) var processes: [ProcInfo] = []
+    @Published private(set) var history: [HistoryPoint] = []
+    /// 菜单栏请求主窗口打开「释放内存」面板
+    @Published var releaseRequested = false
+    @Published var interval: Double {
+        didSet {
+            UserDefaults.standard.set(interval, forKey: Prefs.intervalKey)
+            restartTimer()
+        }
+    }
+
+    private var timer: Timer?
+    private let queue = DispatchQueue(label: "memlens.scan", qos: .utility)
+    private var busy = false
+    private var waiting: [() -> Void] = []
+    private let maxHistory = 150
+    private let topSampler = TopSampler()   // 只在 queue 上用
+
+    init() {
+        let saved = UserDefaults.standard.double(forKey: Prefs.intervalKey)
+        interval = saved > 0 ? saved : 2
+        refresh()
+        restartTimer()
+    }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = interval * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// 立即采样一次;completion 在这次(或正在进行的那次)采样完成后调用
+    func refresh(completion: (() -> Void)? = nil) {
+        if let c = completion { waiting.append(c) }
+        guard !busy else { return }
+        busy = true
+
+        var apps: [pid_t: AppMeta] = [:]
+        for a in NSWorkspace.shared.runningApplications {
+            apps[a.processIdentifier] = AppMeta(name: a.localizedName,
+                                                bundlePath: a.bundleURL?.path,
+                                                regular: a.activationPolicy == .regular)
+        }
+        let useTop = UserDefaults.standard.object(forKey: Prefs.useTopKey) as? Bool ?? true
+
+        let sampler = topSampler
+        queue.async { [weak self] in
+            let mem = SystemMemory.read()
+            let procs = ProcessScanner.scan(apps: apps, top: useTop ? sampler : nil)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.memory = mem
+                self.processes = procs
+                if let m = mem {
+                    self.history.append(HistoryPoint(date: Date(), usedPercent: m.usedFraction * 100,
+                                                     pressurePercent: m.pressurePercent))
+                    if self.history.count > self.maxHistory { self.history.removeFirst(self.history.count - self.maxHistory) }
+                }
+                self.busy = false
+                let w = self.waiting
+                self.waiting = []
+                w.forEach { $0() }
+            }
+        }
+    }
+
+    /// 执行完释放操作后,等一会儿再采样,对比前后
+    func reportChange(since before: MemorySnapshot?, after delay: Double, completion: @escaping (String) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            // 刚好有一次采样在进行时,它可能是操作前开始的,所以再多等一次
+            self.refresh {
+                self.refresh {
+                    guard let b = before, let a = self.memory else { completion(""); return }
+                    completion(describeChange(before: b, after: a))
+                }
+            }
+        }
+    }
+
+    /// 清理磁盘缓存:运行系统自带的 /usr/sbin/purge(需要管理员密码)
+    func purge(completion: @escaping (String) -> Void) {
+        let before = memory
+        AdminRunner.run("/usr/sbin/purge") { [weak self] ok, msg in
+            guard ok else {
+                completion(tr("没有执行:", "Not run: ") + msg)
+                return
+            }
+            self?.reportChange(since: before, after: 1, completion: completion)
+        }
+    }
+
+    /// 退出一批应用(优雅退出,有未保存文档的应用会自己弹窗询问)
+    func quitApps(_ rows: [Row], completion: @escaping (String) -> Void) {
+        let before = memory
+        for r in rows {
+            if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }
+        }
+        reportChange(since: before, after: 3, completion: completion)
+    }
+}
