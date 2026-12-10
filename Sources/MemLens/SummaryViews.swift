@@ -90,17 +90,49 @@ struct LegendRow: View {
     let snapshot: MemorySnapshot
 
     var body: some View {
-        HStack(spacing: 16) {
-            ForEach(snapshot.segments) { s in
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2).fill(s.color).frame(width: 10, height: 10)
-                    Text(s.name).foregroundStyle(.secondary)
-                    Text(fmtBytes(s.value)).monospacedDigit()
+        let segs = snapshot.segments
+        // 一行放得下就一行;放不下换成 3 列 / 2 列网格,文字永远不截断
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                ForEach(segs) { LegendItem(segment: $0) }
+            }
+            LegendGrid(segments: segs, columns: 3)
+            LegendGrid(segments: segs, columns: 2)
+        }
+    }
+}
+
+private struct LegendGrid: View {
+    let segments: [Segment]
+    let columns: Int
+
+    var body: some View {
+        let rows = stride(from: 0, to: segments.count, by: columns).map {
+            Array(segments[$0..<min($0 + columns, segments.count)])
+        }
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            ForEach(rows.indices, id: \.self) { i in
+                GridRow {
+                    ForEach(rows[i]) { LegendItem(segment: $0) }
                 }
-                .font(.callout)
-                .help(s.help)
             }
         }
+    }
+}
+
+private struct LegendItem: View {
+    let segment: Segment
+
+    var body: some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(segment.color).frame(width: 10, height: 10)
+            Text(segment.name).foregroundStyle(.secondary)
+            Text(fmtBytes(segment.value)).monospacedDigit()
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .fixedSize()
+        .help(segment.help)
     }
 }
 

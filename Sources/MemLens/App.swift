@@ -12,6 +12,7 @@ struct MemLensApp: App {
             ContentView()
                 .environmentObject(monitor)
                 .frame(minWidth: 900, minHeight: 600)
+                .background(MainWindowHook())
         }
         .defaultSize(width: 1080, height: 780)
 
@@ -30,8 +31,12 @@ struct MemLensApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var observers: [NSObjectProtocol] = []
+    static weak var shared: AppDelegate?
+    /// SwiftUI 的 openWindow,主窗口被真正关闭后用它重新创建
+    static var openMain: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
         UserDefaults.standard.register(defaults: [Prefs.minimizeToMenuBarKey: true, Prefs.showMenuBarKey: true])
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -43,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.setDockIconVisible(true)
             self?.hookMinimizeButton(of: w)
         })
+        // 窗口可能在这之前就已经是 key window,补装一次
+        if let w = Self.mainWindow() { hookMinimizeButton(of: w) }
         // 关掉主窗口后只留在菜单栏
         observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { n in
             guard let w = n.object as? NSWindow, Self.isMainWindow(w), Self.hidesToMenuBar else { return }
@@ -53,13 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 关掉主窗口后菜单栏图标继续工作
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// 在访达 / 启动台再次打开 MemLens 时,把隐藏的主窗口叫回来
+    /// 点 Dock 图标或在访达 / 启动台再次打开 MemLens 时,把主窗口叫回来。
+    /// 不看 hasVisibleWindows:菜单栏图标自己的窗口也算「可见」,它几乎总是 true。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, let w = Self.mainWindow() {
-            Self.show(w)
-            return false
-        }
-        return true   // 窗口已关闭时交给 SwiftUI 重新创建
+        Self.showMain()
+        return false
     }
 
     /// 开启「最小化到菜单栏」且菜单栏图标可见时才隐藏到菜单栏,否则会找不回窗口
@@ -88,7 +93,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func hookMinimizeButton(of w: NSWindow) {
+    /// 显示主窗口:被隐藏 / 最小化时直接显示,已关闭时重新创建
+    static func showMain() {
+        if let w = mainWindow() {
+            show(w)
+        } else {
+            setDockIconVisible(true)
+            openMain?()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func hookMinimizeButton(of w: NSWindow) {
         guard let b = w.standardWindowButton(.miniaturizeButton), b.action != #selector(minimizeClicked(_:)) else { return }
         b.target = self
         b.action = #selector(minimizeClicked(_:))
@@ -106,15 +122,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// 从菜单栏打开主窗口:窗口只是被隐藏时直接显示,已关闭时让 SwiftUI 重新创建
+/// 从菜单栏打开主窗口
 @MainActor
 func showMainWindow(_ openWindow: OpenWindowAction) {
-    if let w = AppDelegate.mainWindow() {
-        AppDelegate.show(w)
-    } else {
-        AppDelegate.setDockIconVisible(true)
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
+    AppDelegate.openMain = { openWindow(id: "main") }
+    AppDelegate.showMain()
+}
+
+/// 放在主窗口内容的背景里:窗口一出现就接管最小化按钮,并记下 openWindow 供 Dock 图标重新打开窗口
+private struct MainWindowHook: NSViewRepresentable {
+    @Environment(\.openWindow) private var openWindow
+
+    func makeNSView(context: Context) -> NSView {
+        let v = HookView()
+        v.onWindow = { w in AppDelegate.shared?.hookMinimizeButton(of: w) }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let open = openWindow
+        AppDelegate.openMain = { open(id: "main") }
+    }
+
+    final class HookView: NSView {
+        var onWindow: ((NSWindow) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let w = window { onWindow?(w) }
+        }
     }
 }
 
@@ -122,10 +157,12 @@ struct MenuBarLabel: View {
     @ObservedObject var monitor: MemoryMonitor
 
     var body: some View {
-        if let m = monitor.memory {
-            Text("\(Int((m.usedFraction * 100).rounded()))%")
-        } else {
+        // 图标 + 百分比,隐藏到菜单栏后一眼能认出是 MemLens
+        HStack(spacing: 3) {
             Image(systemName: "memorychip")
+            if let m = monitor.memory {
+                Text("\(Int((m.usedFraction * 100).rounded()))%").monospacedDigit()
+            }
         }
     }
 }

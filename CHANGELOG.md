@@ -15,6 +15,8 @@
 - Minimize or close the main window to the menu bar: the Dock icon is hidden until the window is reopened from the menu bar item (can be turned off in Settings) / 最小化或关闭主窗口时隐藏到菜单栏:Dock 图标随之隐藏,从菜单栏重新打开窗口时恢复(可在设置里关闭)
 
 ### Fixed / 修复
+- Memory legend labels were cut off ("App Mem…", "Compres…", "Cached Fi…") in narrower windows; the legend now wraps into a grid instead of truncating / 窗口较窄时内存图例文字被截断(「App Mem…」「Compres…」「Cached Fi…」);图例现在放不下时自动换成多行网格,不再截断
+- After minimizing to the menu bar, clicking the app icon (Dock, Finder, Launchpad) did nothing: the menu bar item's own windows made macOS report visible windows, so the hidden main window was never shown; the minimize button is also taken over as soon as the window appears, not only after it becomes key / 最小化到菜单栏后,再点应用图标(Dock、访达、启动台)没有反应:菜单栏图标自己的窗口让系统以为还有可见窗口,隐藏的主窗口一直没被调出;最小化按钮现在在窗口一出现时就接管,不再依赖窗口先成为焦点
 - Build failed with the macOS 13 deployment target: the expandable table now needs macOS 14 and falls back to a flat table on macOS 13 / 以 macOS 13 为目标时编译失败:可展开的分组表格改为仅在 macOS 14+ 使用,macOS 13 上退化为平铺表格
 - Helper apps registered with NSWorkspace (nested `Helper.app`) are grouped under their outer app and no longer picked as the app's main process / 登记在 NSWorkspace 里的嵌套 `Helper.app` 现在归到最外层应用下,也不会被误当成主进程
 - Selecting a group together with its child processes no longer signals them twice or lists them twice in the quit dialog / 同时选中分组和它的子进程时,不再重复发送信号、确认框里也不再重复列出
@@ -22,5 +24,6 @@
 - "Quit Selected" is disabled when the selection no longer matches any row (process exited or grouping switched) / 选中项已不在表中(进程已退出或切换了分组)时,「退出所选」会变灰
 
 ### Changed / 改进
+- The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
 - The Free Memory toolbar button now shows its title, and the menu bar panel has a "Free Memory…" button that opens it directly / 工具栏的「释放内存」按钮现在显示文字,菜单栏面板新增「释放内存…」按钮可直接打开该面板
 - `top` results are cached for up to 10 s (re-run early when new system processes appear) instead of running on every refresh, cutting background CPU use / `top` 结果最多缓存 10 秒(出现新的系统进程时提前重跑),不再每次刷新都运行,降低后台 CPU 占用
