@@ -11,6 +11,8 @@ final class TopParserTests: XCTestCase {
         XCTAssertEqual(TopParser.parseSize("1.5G"), UInt64(1.5 * 1024 * 1024 * 1024))
         XCTAssertEqual(TopParser.parseSize("4096"), 4096)
         XCTAssertNil(TopParser.parseSize("N/A"))
+        XCTAssertNil(TopParser.parseSize("999999999999999999999999999999999999999999T"))
+        XCTAssertNil(TopParser.parseSize("1e309G"))
         XCTAssertNil(TopParser.parseSize(""))
     }
 
@@ -31,6 +33,42 @@ final class TopParserTests: XCTestCase {
         XCTAssertEqual(map[412], 1104 * 1024 * 1024)
         XCTAssertEqual(map[98765], 12 * 1024)
         XCTAssertEqual(map.count, 3)
+    }
+}
+
+final class TopSamplerTests: XCTestCase {
+    func testEmptyResultIsCachedUntilMaxAge() {
+        var now: TimeInterval = 0
+        var samples = 0
+        let sampler = TopSampler(maxAge: 10, minAge: 3, sample: {
+            samples += 1
+            return [:]
+        }, clock: { now })
+
+        XCTAssertEqual(sampler.footprints(for: [10]), [:])
+        now = 1
+        XCTAssertEqual(sampler.footprints(for: [10]), [:])
+        XCTAssertEqual(samples, 1)
+        now = 10
+        XCTAssertEqual(sampler.footprints(for: [10]), [:])
+        XCTAssertEqual(samples, 2)
+    }
+
+    func testNewMissingPIDRefreshesAfterMinimumAge() {
+        var now: TimeInterval = 0
+        var samples = 0
+        let sampler = TopSampler(maxAge: 10, minAge: 3, sample: {
+            samples += 1
+            return [10: 100]
+        }, clock: { now })
+
+        _ = sampler.footprints(for: [10])
+        now = 2
+        _ = sampler.footprints(for: [10, 11])
+        XCTAssertEqual(samples, 1)
+        now = 3
+        _ = sampler.footprints(for: [10, 11])
+        XCTAssertEqual(samples, 2)
     }
 }
 

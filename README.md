@@ -8,7 +8,7 @@
 - **内存压力**:绿 / 黄 / 红指示,以及已使用 % 和压力 % 的实时曲线。
 - **到底谁占了内存**:列出所有进程的「内存」(phys_footprint)、实际驻留、占物理内存的比例、进程数、PID、用户,可排序、可搜索。
 - **按应用分组**:同一个应用的所有 Helper 进程合并成一行(例如 Chrome 的几十个渲染进程),展开可看每个子进程(展开需 macOS 14+)。
-- **系统进程也能看到**:root 等其他用户的进程普通权限读不到,自动用系统自带的 `top` 补齐(结果缓存几秒以节省 CPU,可在设置里关闭)。
+- **系统进程也能看到**:root 等其他用户的进程普通权限读不到,自动用系统自带的 `top` 补齐(结果最多缓存 10 秒;发现新进程时提前刷新;可在设置里关闭)。
 - **释放内存**:
   - 退出 / 强制退出选中的应用或进程(右键菜单或工具栏);属于系统的进程可用管理员密码结束;`kernel_task`、`WindowServer`、`loginwindow` 等关键进程受保护。
   - 「释放内存」面板:勾选不用的应用,确认后一键退出,显示预计释放量;运行 `purge` 清理磁盘缓存;操作后显示前后对比。
@@ -21,7 +21,7 @@
 - **Memory pressure** indicator and a live chart of used % and pressure %.
 - **Who is using memory**: every process with Memory (phys_footprint), Resident, share of RAM, process count, PID and user — sortable and searchable.
 - **Group by app**: all helper processes of an app collapse into one row, expandable on macOS 14+.
-- **System processes included**: processes owned by root or other users are filled in via the built-in `top`, cached for a few seconds to save CPU (can be turned off).
+- **System processes included**: processes owned by root or other users are filled in via the built-in `top`, cached for up to 10 seconds with earlier refreshes for newly seen processes (can be turned off).
 - **Free memory**: quit / force quit apps or processes (with an admin prompt for system processes; critical processes are protected); a Free Memory panel to quit several apps at once (confirmed first) and run `purge`, with a before/after comparison.
 - **Menu bar** item with an icon and used %, pressure and top apps, plus shortcuts to the Free Memory panel and purge; minimizing or closing the window hides the app to the menu bar with no Dock icon (optional).
 - Chinese and English UI.

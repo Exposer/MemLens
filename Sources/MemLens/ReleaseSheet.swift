@@ -4,13 +4,18 @@ import AppKit
 /// 「释放内存」面板:
 /// 1. 退出不用的应用 —— 真正有效的办法
 /// 2. 清理磁盘缓存(purge)—— 只回收「已缓存文件」,效果往往是暂时的
+private struct PendingAppQuit {
+    let rows: [Row]
+    let estimatedBytes: UInt64
+}
+
 struct ReleaseSheet: View {
     @EnvironmentObject var monitor: MemoryMonitor
     @Environment(\.dismiss) private var dismiss
     @State private var checked = Set<String>()
     @State private var status: String?
     @State private var working = false
-    @State private var confirmQuit = false
+    @State private var pendingQuit: PendingAppQuit?
 
     private var candidates: [Row] {
         ProcessGrouper.rows(from: monitor.processes, grouped: true, query: "")
@@ -59,7 +64,7 @@ struct ReleaseSheet: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         Button(tr("退出所选应用", "Quit Selected Apps")) {
-                            confirmQuit = true
+                            pendingQuit = PendingAppQuit(rows: selected, estimatedBytes: selectedBytes)
                         }
                         .disabled(selected.isEmpty || working)
                     }
@@ -104,21 +109,22 @@ struct ReleaseSheet: View {
         .padding(20)
         .frame(width: 580)
         .confirmationDialog(tr("退出所选应用?", "Quit Selected Apps?"),
-                            isPresented: Binding(get: { confirmQuit }, set: { if !$0 { confirmQuit = false } }),
-                            presenting: selected.count) { _ in
+                            isPresented: Binding(get: { pendingQuit != nil }, set: { if !$0 { pendingQuit = nil } }),
+                            presenting: pendingQuit) { pending in
             Button(tr("退出", "Quit"), role: .destructive) {
+                pendingQuit = nil
                 working = true
                 status = tr("正在退出…", "Quitting…")
-                monitor.quitApps(selected) { msg in
+                monitor.quitApps(pending.rows) { msg in
                     status = msg
                     working = false
                     checked.removeAll()
                 }
             }
             Button(tr("取消", "Cancel"), role: .cancel) {}
-        } message: { count in
-            Text(tr("将退出 \(count) 个应用,预计释放约 \(fmtBytes(selectedBytes))。有未保存文档的应用会提示你保存。",
-                    "Quits \(count) app(s), freeing about \(fmtBytes(selectedBytes)). Apps with unsaved documents will ask you to save."))
+        } message: { pending in
+            Text(tr("将退出 \(pending.rows.count) 个应用,预计释放约 \(fmtBytes(pending.estimatedBytes))。有未保存文档的应用会提示你保存。",
+                    "Quits \(pending.rows.count) app(s), freeing about \(fmtBytes(pending.estimatedBytes)). Apps with unsaved documents will ask you to save."))
         }
     }
 

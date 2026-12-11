@@ -99,14 +99,23 @@ enum ProcessScanner {
 
     private static func listKinfo() -> [kinfo_proc] {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-        var size = 0
-        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
         let stride = MemoryLayout<kinfo_proc>.stride
-        // 两次调用之间可能有新进程启动,多留一些余量
-        var procs = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 32)
-        size = procs.count * stride
-        guard sysctl(&mib, UInt32(mib.count), &procs, &size, nil, 0) == 0 else { return [] }
-        return Array(procs.prefix(size / stride))
+        // 进程可能在查询和读取之间启动;遇到 ENOMEM 时重新取大小并重试。
+        for _ in 0..<3 {
+            var requiredSize = 0
+            guard sysctl(&mib, UInt32(mib.count), nil, &requiredSize, nil, 0) == 0,
+                  requiredSize > 0 else { return [] }
+
+            let requiredCount = (requiredSize + stride - 1) / stride
+            let capacity = requiredCount + max(32, requiredCount / 8)
+            var procs = [kinfo_proc](repeating: kinfo_proc(), count: capacity)
+            var actualSize = procs.count * stride
+            if sysctl(&mib, UInt32(mib.count), &procs, &actualSize, nil, 0) == 0 {
+                return Array(procs.prefix(min(actualSize / stride, procs.count)))
+            }
+            guard errno == ENOMEM else { return [] }
+        }
+        return []
     }
 
     private static func commName(_ kp: kinfo_proc) -> String {
@@ -166,24 +175,31 @@ enum ProcessScanner {
 final class TopSampler {
     private let maxAge: TimeInterval
     private let minAge: TimeInterval
-    private var last: (date: Date, map: [pid_t: UInt64], asked: Set<pid_t>)?
+    private let sample: () -> [pid_t: UInt64]
+    private let clock: () -> TimeInterval
+    private var last: (time: TimeInterval, map: [pid_t: UInt64], asked: Set<pid_t>)?
 
-    init(maxAge: TimeInterval = 10, minAge: TimeInterval = 3) {
+    init(maxAge: TimeInterval = 10, minAge: TimeInterval = 3,
+         sample: (() -> [pid_t: UInt64])? = nil,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.maxAge = maxAge
         self.minAge = minAge
+        self.sample = sample ?? { ProcessScanner.runTop() }
+        self.clock = clock
     }
 
     /// pidsNeeded:这次需要 top 补齐的 pid;缓存里缺了它们且缓存已超过 minAge 时提前重跑
     func footprints(for pidsNeeded: [pid_t] = []) -> [pid_t: UInt64] {
-        let now = Date()
+        let now = clock()
         if let l = last {
-            let age = now.timeIntervalSince(l.date)
+            let age = now - l.time
             // 上次就问过但 top 也没给出的 pid 不算「新」,免得为它反复重跑
             let missing = pidsNeeded.contains { l.map[$0] == nil && !l.asked.contains($0) }
             if age < maxAge && !(missing && age >= minAge) { return l.map }
         }
-        let map = ProcessScanner.runTop()
-        if !map.isEmpty { last = (now, map, Set(pidsNeeded)) }
+        let map = sample()
+        // 空结果也缓存,避免 top 不可用时每次扫描都重新启动它。
+        last = (now, map, Set(pidsNeeded))
         return map
     }
 
@@ -207,8 +223,10 @@ enum TopParser {
             return unit.isNumber ? UInt64(t) : nil
         }
         t.removeLast()
-        guard let v = Double(t), v >= 0 else { return nil }
-        return UInt64(v * mult)
+        guard let v = Double(t), v.isFinite, v >= 0 else { return nil }
+        let bytes = v * mult
+        guard bytes.isFinite, bytes < Double(UInt64.max) else { return nil }
+        return UInt64(bytes)
     }
 
     /// 解析 `top -l 1 -stats pid,mem` 的输出:跳过表头,从 "PID MEM" 那一行之后开始

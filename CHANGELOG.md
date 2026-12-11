@@ -24,6 +24,7 @@
 - "Quit Selected" is disabled when the selection no longer matches any row (process exited or grouping switched) / 选中项已不在表中(进程已退出或切换了分组)时,「退出所选」会变灰
 - Turning off the menu bar item while the main window was hidden left the app with no window, no Dock icon and no menu bar item, so it could not be reached again; the Dock icon now comes back as soon as the menu bar item is turned off / 在主窗口隐藏时关掉菜单栏图标,会让应用既没有窗口、也没有 Dock 图标和菜单栏入口,再也打不开;现在一关掉菜单栏图标就恢复 Dock 图标
 - The Free Memory panel's "Quit Selected Apps" quits apps without asking; it now shows a confirmation with the app count and estimated freed memory first / 「释放内存」面板的「退出所选应用」原本不确认就直接退出;现在先显示应用数量和预计释放量的确认框
+- Process-list enumeration retries if processes start during the sysctl read, and batch-quit confirmation now acts on the exact app list and estimate shown / 进程列表读取期间若有新进程启动会重试;批量退出确认现在会严格按确认框显示的应用列表和预计释放量执行
 
 ### Changed / 改进
 - The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
@@ -31,3 +32,5 @@
 - `top` results are cached for up to 10 s (re-run early when new system processes appear) instead of running on every refresh, cutting background CPU use / `top` 结果最多缓存 10 秒(出现新的系统进程时提前重跑),不再每次刷新都运行,降低后台 CPU 占用
 - User names are cached per uid instead of being looked up with `getpwuid` for all ~800 processes on every refresh, and processes of other users skip the `proc_pid_rusage` call that can only fail; fewer syscalls and no more "Retrieve User by ID" log flood / 用户名按 uid 全局缓存,不再每次刷新对所有约 800 个进程调用 `getpwuid`;其他用户的进程也跳过必然失败的 `proc_pid_rusage`,系统调用更少,也不再刷屏「Retrieve User by ID」日志
 - The cached `top` result is dropped after quitting apps, so system-process numbers update right away / 退出应用后立即作废 `top` 缓存,系统进程的数值马上更新
+- `top` sampling now uses monotonic time and caches empty results to avoid repeated launches when unavailable; out-of-range memory values are rejected safely / `top` 采样改用单调时钟并缓存空结果,避免不可用时反复启动;超出范围的内存数值会安全拒绝
+- `pressurePercent` is documented as the free-fraction reversed (higher means more free), matching the sysctl semantics / 内存压力百分比注释改为「越高越空闲」,与 sysctl 本意对齐

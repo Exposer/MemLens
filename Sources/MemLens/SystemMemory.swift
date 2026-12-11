@@ -33,7 +33,9 @@ struct MemorySnapshot {
     var swapUsed: UInt64
     var swapTotal: UInt64
     var pressure: PressureLevel
-    var pressurePercent: Double  // 0–100,越高越紧张(100 − kern.memorystatus_level)
+    /// 0–100:越高空闲越多(即越不紧张);由「kern.memorystatus_level 表示的空闲百分比」翻转得到
+    /// 0–100:higher means more free (i.e. less pressure); derived by flipping the free-percentage from "kern.memorystatus_level"
+    var pressurePercent: Double
 
     var appMemory: UInt64 { internalPages > purgeable ? internalPages - purgeable : 0 }
     var cachedFiles: UInt64 { external + purgeable }
