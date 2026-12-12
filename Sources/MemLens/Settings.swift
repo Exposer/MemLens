@@ -6,10 +6,12 @@ func tr(_ zh: String, _ en: String) -> String {
     switch UserDefaults.standard.string(forKey: Prefs.langKey) ?? "auto" {
     case "zh": return zh
     case "en": return en
-    default:
-        return (Locale.preferredLanguages.first ?? "en").hasPrefix("zh") ? zh : en
+    default: return systemPrefersChinese ? zh : en
     }
 }
+
+/// tr() 在每次刷新、每一行都会调用,系统语言查一次就够了
+private let systemPrefersChinese = (Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
 
 enum Prefs {
     static let langKey = "lang"

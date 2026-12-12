@@ -18,8 +18,9 @@ struct ReleaseSheet: View {
     @State private var pendingQuit: PendingAppQuit?
 
     private var candidates: [Row] {
-        ProcessGrouper.rows(from: monitor.processes, grouped: true, query: "")
-            .filter { $0.isRegularApp && $0.appPID != nil && !$0.pids.contains(getpid()) }
+        let lookup = Dictionary(monitor.processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        return ProcessGrouper.rows(from: monitor.processes, grouped: true, query: "")
+            .filter { ProcessKiller.isQuitCandidate($0, lookup: lookup) }
             .sorted { $0.footprint > $1.footprint }
     }
 

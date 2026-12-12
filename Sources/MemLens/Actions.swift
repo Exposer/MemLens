@@ -27,6 +27,14 @@ enum ProcessKiller {
         return names
     }
 
+    /// 「释放内存」只会提供、也只会退出这些应用:不含受保护进程、自己和访达(退出后会被系统立刻重启,毫无意义)
+    static let finderPath = "/System/Library/CoreServices/Finder.app"
+
+    static func isQuitCandidate(_ row: Row, lookup: [pid_t: ProcInfo]) -> Bool {
+        row.isRegularApp && row.appPID != nil && row.path != finderPath
+            && protectedNames(in: [row], lookup: lookup).isEmpty
+    }
+
     /// 退出 / 强制退出。应用优先走 NSRunningApplication(让它有机会保存),其余发信号。
     static func quit(_ rows: [Row], force: Bool, lookup: [pid_t: ProcInfo]) -> KillResult {
         let blocked = protectedNames(in: rows, lookup: lookup)
@@ -50,7 +58,9 @@ enum ProcessKiller {
 
     static func adminKill(_ pids: [pid_t], force: Bool, completion: @escaping (Bool, String) -> Void) {
         let list = pids.map(String.init).joined(separator: " ")
-        AdminRunner.run("/bin/kill \(force ? "-9" : "-15") \(list)", completion: completion)
+        // 逐个 kill 并忽略已经退出的进程,避免其中一个消失就让整批报错
+        let sig = force ? "-9" : "-15"
+        AdminRunner.run("for p in \(list); do /bin/kill \(sig) $p 2>/dev/null; done; true", completion: completion)
     }
 }
 
