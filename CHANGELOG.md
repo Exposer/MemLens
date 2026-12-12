@@ -15,6 +15,9 @@
 - Minimize or close the main window to the menu bar: the Dock icon is hidden until the window is reopened from the menu bar item (can be turned off in Settings) / 最小化或关闭主窗口时隐藏到菜单栏:Dock 图标随之隐藏,从菜单栏重新打开窗口时恢复(可在设置里关闭)
 
 ### Fixed / 修复
+- "Free" memory counted speculative pages that are already part of Cached Files, so the memory bar and legend could add up to more than total RAM; speculative pages are now subtracted like `vm_stat` does / 「空闲」内存把已算在「已缓存文件」里的 speculative 页又算了一遍,内存条和图例合计可能超过总内存;现在和 `vm_stat` 一样减去 speculative 页
+- The Free Memory panel no longer lists Finder (it is relaunched at once), and batch quit now re-checks the protected-process list and never touches MemLens itself / 「释放内存」面板不再列出访达(退出后会被系统立刻重启),批量退出也会再次检查受保护进程,不会退出 MemLens 自己
+- Ending system processes as administrator no longer fails the whole batch when one of the processes has already exited / 以管理员身份结束系统进程时,其中一个进程已经退出不再导致整批报错
 - Memory legend labels were cut off ("App Mem…", "Compres…", "Cached Fi…") in narrower windows; the legend now wraps into a grid instead of truncating / 窗口较窄时内存图例文字被截断(「App Mem…」「Compres…」「Cached Fi…」);图例现在放不下时自动换成多行网格,不再截断
 - After minimizing to the menu bar, clicking the app icon (Dock, Finder, Launchpad) did nothing: the menu bar item's own windows made macOS report visible windows, so the hidden main window was never shown; the minimize button is also taken over as soon as the window appears, not only after it becomes key / 最小化到菜单栏后,再点应用图标(Dock、访达、启动台)没有反应:菜单栏图标自己的窗口让系统以为还有可见窗口,隐藏的主窗口一直没被调出;最小化按钮现在在窗口一出现时就接管,不再依赖窗口先成为焦点
 - Build failed with the macOS 13 deployment target: the expandable table now needs macOS 14 and falls back to a flat table on macOS 13 / 以 macOS 13 为目标时编译失败:可展开的分组表格改为仅在 macOS 14+ 使用,macOS 13 上退化为平铺表格
@@ -27,10 +30,11 @@
 - Process-list enumeration retries if processes start during the sysctl read, and batch-quit confirmation now acts on the exact app list and estimate shown / 进程列表读取期间若有新进程启动会重试;批量退出确认现在会严格按确认框显示的应用列表和预计释放量执行
 
 ### Changed / 改进
+- `tr()` looks up the system language once instead of on every call (it runs for every row on every refresh) / `tr()` 只查一次系统语言,不再每次调用都查(每次刷新每一行都会调用)
 - The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
 - The Free Memory toolbar button now shows its title, and the menu bar panel has a "Free Memory…" button that opens it directly / 工具栏的「释放内存」按钮现在显示文字,菜单栏面板新增「释放内存…」按钮可直接打开该面板
 - `top` results are cached for up to 10 s (re-run early when new system processes appear) instead of running on every refresh, cutting background CPU use / `top` 结果最多缓存 10 秒(出现新的系统进程时提前重跑),不再每次刷新都运行,降低后台 CPU 占用
 - User names are cached per uid instead of being looked up with `getpwuid` for all ~800 processes on every refresh, and processes of other users skip the `proc_pid_rusage` call that can only fail; fewer syscalls and no more "Retrieve User by ID" log flood / 用户名按 uid 全局缓存,不再每次刷新对所有约 800 个进程调用 `getpwuid`;其他用户的进程也跳过必然失败的 `proc_pid_rusage`,系统调用更少,也不再刷屏「Retrieve User by ID」日志
 - The cached `top` result is dropped after quitting apps, so system-process numbers update right away / 退出应用后立即作废 `top` 缓存,系统进程的数值马上更新
 - `top` sampling now uses monotonic time and caches empty results to avoid repeated launches when unavailable; out-of-range memory values are rejected safely / `top` 采样改用单调时钟并缓存空结果,避免不可用时反复启动;超出范围的内存数值会安全拒绝
-- `pressurePercent` is documented as the free-fraction reversed (higher means more free), matching the sysctl semantics / 内存压力百分比注释改为「越高越空闲」,与 sysctl 本意对齐
+- `pressurePercent` is documented as 100 minus `kern.memorystatus_level` (higher means more strain), matching what the code and the "Pressure %" chart actually do; the earlier "higher means more free" note was wrong / 内存压力百分比注释改为「100 减去 `kern.memorystatus_level`,越高越紧张」,与代码和「压力 %」曲线的实际行为一致;之前「越高越空闲」的说法是错的

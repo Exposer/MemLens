@@ -179,3 +179,23 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(fmtDelta(300 * 1024 * 1024, 100 * 1024 * 1024), "−200 MB")
     }
 }
+
+final class KillerTests: XCTestCase {
+    private func proc(_ pid: pid_t, _ name: String, path: String, app: Bool = true) -> ProcInfo {
+        ProcInfo(pid: pid, ppid: 1, uid: 501, user: "max", name: name, path: path,
+                 bundlePath: nil, appName: nil, isRunningApp: app, isBundleMain: false, isRegularApp: app,
+                 footprint: 1, resident: 1, source: .direct)
+    }
+
+    func testQuitCandidatesExcludeProtectedFinderAndSelf() {
+        let procs = [
+            proc(500, "Notes", path: "/usr/bin/Notes"),
+            proc(501, "Finder", path: ProcessKiller.finderPath),
+            proc(502, "loginwindow", path: "/usr/bin/loginwindow"),
+            proc(getpid(), "MemLens", path: "/usr/bin/MemLens"),
+        ]
+        let lookup = Dictionary(uniqueKeysWithValues: procs.map { ($0.pid, $0) })
+        let ok = procs.filter { ProcessKiller.isQuitCandidate(Row(process: $0), lookup: lookup) }.map(\.pid)
+        XCTAssertEqual(ok, [500])
+    }
+}

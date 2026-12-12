@@ -33,8 +33,8 @@ struct MemorySnapshot {
     var swapUsed: UInt64
     var swapTotal: UInt64
     var pressure: PressureLevel
-    /// 0–100:越高空闲越多(即越不紧张);由「kern.memorystatus_level 表示的空闲百分比」翻转得到
-    /// 0–100:higher means more free (i.e. less pressure); derived by flipping the free-percentage from "kern.memorystatus_level"
+    /// 0–100:越高越紧张;kern.memorystatus_level 是「可用内存百分比」,这里用 100 减去它
+    /// 0–100: higher means more strain; kern.memorystatus_level is the available-memory percentage, so this is 100 minus it
     var pressurePercent: Double
 
     var appMemory: UInt64 { internalPages > purgeable ? internalPages - purgeable : 0 }
@@ -72,7 +72,8 @@ enum SystemMemory {
 
         return MemorySnapshot(
             total: ProcessInfo.processInfo.physicalMemory,
-            freePages: bytes(stats.free_count),
+            // free_count 里包含 speculative 页(vm_stat 也会减掉),它们已算在「已缓存文件」里,不能重复计
+            freePages: bytes(stats.free_count > stats.speculative_count ? stats.free_count - stats.speculative_count : 0),
             active: bytes(stats.active_count),
             inactive: bytes(stats.inactive_count),
             speculative: bytes(stats.speculative_count),

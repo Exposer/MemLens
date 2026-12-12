@@ -109,7 +109,9 @@ final class MemoryMonitor: ObservableObject {
     func quitApps(_ rows: [Row], completion: @escaping (String) -> Void) {
         let before = memory
         queue.async { [weak self] in self?.topSampler.invalidate() }   // 进程表变了,下一轮直接用新的 top 结果
-        for r in rows {
+        // 再检查一次:受保护进程、自己和访达一律不退出
+        let lookup = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in rows where ProcessKiller.isQuitCandidate(r, lookup: lookup) {
             if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }
         }
         reportChange(since: before, after: 3, completion: completion)
