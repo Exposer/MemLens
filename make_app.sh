@@ -6,13 +6,14 @@ VERSION="0.1.0"
 # 编译产物放在项目目录之外,避免 iCloud 同步拖慢编译
 BUILD_DIR="${MEMLENS_BUILD_DIR:-$HOME/Library/Caches/memlens-build}"
 swift build -c release --scratch-path "$BUILD_DIR"
+BIN_DIR="$(swift build -c release --scratch-path "$BUILD_DIR" --show-bin-path)"
 
 # 先在临时目录里组装并签名(iCloud / File Provider 加的扩展属性会让 codesign 报错),签完再拷回来
 OUT=MemLens.app
 STAGE="$(mktemp -d)"
 APP="$STAGE/MemLens.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BUILD_DIR/release/MemLens" "$APP/Contents/MacOS/MemLens"
+cp "$BIN_DIR/MemLens" "$APP/Contents/MacOS/MemLens"
 
 ICON_KEY=""
 if [ -f Resources/AppIcon.png ]; then

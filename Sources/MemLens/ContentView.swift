@@ -210,7 +210,7 @@ struct ProcessTable: View {
                 .monospacedDigit()
                 .foregroundStyle(r.isUnknown ? Color.secondary : Color.primary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .help(r.estimatedCount > 0 ? tr("含 \(r.estimatedCount) 个系统进程的数值来自 top", "Includes \(r.estimatedCount) system process(es) measured via top") : "")
+                .help(memoryHelp(r))
         }
         .width(min: 80, ideal: 100)
 
@@ -241,6 +241,19 @@ struct ProcessTable: View {
             Text(r.user).foregroundStyle(.secondary)
         }
         .width(min: 60, ideal: 90)
+    }
+
+    private func memoryHelp(_ r: Row) -> String {
+        var parts: [String] = []
+        if r.estimatedCount > 0 {
+            parts.append(tr("含 \(r.estimatedCount) 个系统进程的数值来自 top",
+                            "Includes \(r.estimatedCount) system process(es) measured via top"))
+        }
+        if r.unknownCount > 0 && !r.isUnknown {
+            parts.append(tr("另有 \(r.unknownCount) 个进程读不到,合计偏低",
+                            "\(r.unknownCount) process(es) could not be read, so the total is low"))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

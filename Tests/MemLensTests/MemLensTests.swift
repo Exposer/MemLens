@@ -10,6 +10,7 @@ final class TopParserTests: XCTestCase {
         XCTAssertEqual(TopParser.parseSize("2G"), 2 * 1024 * 1024 * 1024)
         XCTAssertEqual(TopParser.parseSize("1.5G"), UInt64(1.5 * 1024 * 1024 * 1024))
         XCTAssertEqual(TopParser.parseSize("4096"), 4096)
+        XCTAssertEqual(TopParser.parseSize("0B"), 0)
         XCTAssertNil(TopParser.parseSize("N/A"))
         XCTAssertNil(TopParser.parseSize("999999999999999999999999999999999999999999T"))
         XCTAssertNil(TopParser.parseSize("1e309G"))
@@ -139,6 +140,21 @@ final class GroupingTests: XCTestCase {
                      proc(20, "node", bundle: nil, fp: 1)]
         XCTAssertEqual(ProcessGrouper.rows(from: procs, grouped: false, query: "chrome").count, 1)
         XCTAssertEqual(ProcessGrouper.rows(from: procs, grouped: false, query: "20").first?.pids, [20])
+        XCTAssertEqual(ProcessGrouper.rows(from: procs, grouped: false, query: "2").first?.pids, [20])
+        XCTAssertEqual(ProcessGrouper.rows(from: procs, grouped: false, query: "max").count, 2)
+    }
+
+    func testGroupedRowShowsRepresentativePID() {
+        let b = "/Applications/Google Chrome.app"
+        let procs = [
+            proc(10, "Google Chrome", bundle: b, main: true, fp: 500),
+            proc(11, "Google Chrome Helper", bundle: b, fp: 300),
+            proc(20, "node", bundle: nil, fp: 50),
+            proc(21, "node", bundle: nil, fp: 40),
+        ]
+        let rows = ProcessGrouper.rows(from: procs, grouped: true, query: "")
+        XCTAssertEqual(rows.first { $0.id == "g:\(b)" }?.pidText, "10")
+        XCTAssertEqual(rows.first { $0.name == "node" }?.pidText, "20")
     }
 
     func testSingleProcessAppHasNoChildren() {
@@ -196,6 +212,8 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(fmtBytes(512), "512 B")
         XCTAssertEqual(fmtBytes(300 * 1024 * 1024), "300 MB")
         XCTAssertEqual(fmtBytes(3 * 1024 * 1024 * 1024 / 2), "1.50 GB")
+        XCTAssertEqual(fmtBytes(1024 * 1024 * 1024 - 1), "1.00 GB")
+        XCTAssertEqual(fmtBytes(1024 * 1024 - 1), "1 MB")
         XCTAssertEqual(fmtDelta(100 * 1024 * 1024, 300 * 1024 * 1024), "+200 MB")
         XCTAssertEqual(fmtDelta(300 * 1024 * 1024, 100 * 1024 * 1024), "−200 MB")
     }

@@ -50,10 +50,20 @@ enum ProcessKiller {
             // 正常退出应用时,Helper 会跟着主进程一起退出,不必逐个发信号
             if handledByApp && !force { continue }
             for pid in r.pids where (pid != r.appPID || !handledByApp) && signaled.insert(pid).inserted {
+                // 确认之后 PID 可能已被复用;再核对一次,避免误伤关键进程
+                if pid <= 1 || pid == getpid() { continue }
+                if let live = liveName(pid), protectedNames.contains(live) { continue }
                 if kill(pid, force ? SIGKILL : SIGTERM) != 0 && errno == EPERM { denied.append(pid) }
             }
         }
         return denied.isEmpty ? .ok : .needsAdmin(denied)
+    }
+
+    /// 发信号前再读一次当前进程名;进程已退出时返回 nil
+    private static func liveName(_ pid: pid_t) -> String? {
+        var buf = [CChar](repeating: 0, count: 256)
+        let n = proc_name(pid, &buf, UInt32(buf.count))
+        return n > 0 ? String(cString: buf) : nil
     }
 
     /// 进程的启动时间,格式与 `ps -o lstart=` 相同。PID 被复用后启动时间会变。
@@ -75,10 +85,19 @@ enum ProcessKiller {
     }
 
     static func adminKill(_ pids: [pid_t], force: Bool, completion: @escaping (Bool, String) -> Void) {
+        let safe = pids.filter { pid in
+            guard pid > 1, pid != getpid() else { return false }
+            if let live = liveName(pid), protectedNames.contains(live) { return false }
+            return true
+        }
+        guard !safe.isEmpty else {
+            completion(false, tr("没有可结束的进程", "No processes to end"))
+            return
+        }
         // 在弹出管理员密码框之前记下每个进程的启动时间。密码框可能停留很久,
         // 期间原进程退出后 PID 可能被别的进程复用,不能只按 PID 结束。
         let sig = force ? "-9" : "-15"
-        let checks = pids.compactMap { pid -> String? in
+        let checks = safe.compactMap { pid -> String? in
             guard let started = startTime(of: pid) else { return nil }
             let quoted = started.replacingOccurrences(of: "'", with: "")
             return "now=$(LC_ALL=C /bin/ps -p \(pid) -o lstart= 2>/dev/null | /usr/bin/tr -s '[:space:]' ' ' | /usr/bin/sed 's/^ //; s/ $//'); if [ \"$now\" = '\(quoted)' ]; then /bin/kill \(sig) \(pid) 2>/dev/null; fi;"

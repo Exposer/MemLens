@@ -74,7 +74,7 @@ enum ProcessScanner {
             let meta = apps[pid]
             let bundle = meta?.bundlePath.flatMap(outermostBundle)
                 ?? (path.isEmpty ? nil : appBundlePath(fromExecutable: path))
-            let isBundleMain = meta != nil && bundle != nil && meta?.bundlePath == bundle
+            let isBundleMain = meta != nil && bundle != nil && meta?.bundlePath.flatMap(outermostBundle) == bundle
             let appName: String?
             if let n = meta?.name {
                 appName = n
@@ -184,15 +184,36 @@ enum ProcessScanner {
     fileprivate static func runTop() -> [pid_t: UInt64] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/top")
-        p.arguments = ["-l", "1", "-n", "5000", "-stats", "pid,mem"]
+        // 不限制 -n:超过上限的进程会从结果里消失。日志模式本身会列出全部进程。
+        p.arguments = ["-l", "1", "-stats", "pid,mem"]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return [:] }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+
+        // top 偶发挂起时不能堵住扫描队列;超时就结束它,这一轮当作读不到。
+        let handle = out.fileHandleForReading
+        let box = TopOutputBox()
+        DispatchQueue.global(qos: .utility).async {
+            box.data = handle.readDataToEndOfFile()
+            box.finished.signal()
+        }
+        if box.finished.wait(timeout: .now() + 8) == .timedOut {
+            p.terminate()
+            try? handle.close()
+            _ = box.finished.wait(timeout: .now() + 1)
+            if p.isRunning { p.waitUntilExit() }
+            return [:]
+        }
         p.waitUntilExit()
-        return TopParser.parse(String(decoding: data, as: UTF8.self))
+        return TopParser.parse(String(decoding: box.data, as: UTF8.self))
     }
+}
+
+/// top 的输出在后台读,扫描线程只等结果或超时
+private final class TopOutputBox: @unchecked Sendable {
+    var data = Data()
+    let finished = DispatchSemaphore(value: 0)
 }
 
 /// 跑一次 top 要约 0.25 秒 CPU,每次刷新都跑太浪费。系统进程的内存变化慢,
@@ -248,6 +269,8 @@ enum TopParser {
             return unit.isNumber ? UInt64(t) : nil
         }
         t.removeLast()
+        // top 会把 0 写成 "0B";去掉单位后是空串,按 0 处理
+        if t.isEmpty { return 0 }
         guard let v = Double(t), v.isFinite, v >= 0 else { return nil }
         let bytes = v * mult
         guard bytes.isFinite, bytes < Double(UInt64.max) else { return nil }
