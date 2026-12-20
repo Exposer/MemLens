@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 
 struct HistoryPoint: Identifiable {
-    let id = UUID()
+    let id: Int
     let date: Date
     let usedPercent: Double
     let pressurePercent: Double
@@ -27,11 +27,14 @@ final class MemoryMonitor: ObservableObject {
     private var busy = false
     private var waiting: [() -> Void] = []
     private let maxHistory = 150
+    private var historySeq = 0
+    private var purging = false
     private let topSampler = TopSampler()   // 只在 queue 上用
+    private static let allowedIntervals: Set<Double> = [1, 2, 5, 10]
 
     init() {
         let saved = UserDefaults.standard.double(forKey: Prefs.intervalKey)
-        interval = saved > 0 ? saved : 2
+        interval = Self.allowedIntervals.contains(saved) ? saved : 2
         refresh()
         restartTimer()
     }
@@ -67,7 +70,8 @@ final class MemoryMonitor: ObservableObject {
                 self.memory = mem
                 self.processes = procs
                 if let m = mem {
-                    self.history.append(HistoryPoint(date: Date(), usedPercent: m.usedFraction * 100,
+                    self.historySeq += 1
+                    self.history.append(HistoryPoint(id: self.historySeq, date: Date(), usedPercent: m.usedFraction * 100,
                                                      pressurePercent: m.pressurePercent))
                     if self.history.count > self.maxHistory { self.history.removeFirst(self.history.count - self.maxHistory) }
                 }
@@ -102,13 +106,23 @@ final class MemoryMonitor: ObservableObject {
 
     /// 清理磁盘缓存:运行系统自带的 /usr/sbin/purge(需要管理员密码)
     func purge(completion: @escaping (String) -> Void) {
+        guard !purging else { return }
+        purging = true
         let before = memory
         AdminRunner.run("/usr/sbin/purge") { [weak self] ok, msg in
             guard ok else {
+                self?.purging = false
                 completion(tr("没有执行:", "Not run: ") + msg)
                 return
             }
-            self?.reportChange(since: before, after: 1, completion: completion)
+            guard let self else {
+                completion("")
+                return
+            }
+            self.reportChange(since: before, after: 1) { text in
+                self.purging = false
+                completion(text)
+            }
         }
     }
 
@@ -116,15 +130,11 @@ final class MemoryMonitor: ObservableObject {
     func quitApps(_ rows: [Row], completion: @escaping (String) -> Void) {
         let before = memory
         invalidateTop()   // 进程表变了,下一轮直接用新的 top 结果
-        // 再检查一次:受保护进程、自己和访达一律不退出
+        // 再检查一次:受保护进程、自己和访达一律不退出。
+        // 应用拒绝正常退出、或 NSRunningApplication 已经拿不到时,退回 SIGTERM,与主窗口的退出路径一致。
         let lookup = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
-        for r in rows where ProcessKiller.isQuitCandidate(r, lookup: lookup) {
-            if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid), app.terminate() {
-                continue
-            }
-            // 不接受正常退出请求的应用,退回发终止信号(仍然走受保护检查)
-            _ = ProcessKiller.quit([r], force: false, lookup: lookup)
-        }
+        let candidates = rows.filter { ProcessKiller.isQuitCandidate($0, lookup: lookup) }
+        _ = ProcessKiller.quit(candidates, force: false, lookup: lookup)
         reportChange(since: before, after: 3, completion: completion)
     }
 }

@@ -3,15 +3,35 @@ import SwiftUI
 /// 所有界面文字都走这里:tr("中文", "English")。
 /// 语言设置 "auto" 跟随系统首选语言,"zh" / "en" 强制指定。
 func tr(_ zh: String, _ en: String) -> String {
-    switch UserDefaults.standard.string(forKey: Prefs.langKey) ?? "auto" {
+    switch LanguageCache.current {
     case "zh": return zh
     case "en": return en
     default: return systemPrefersChinese ? zh : en
     }
 }
 
-/// tr() 在每次刷新、每一行都会调用,系统语言查一次就够了
+/// tr() 在每次刷新、每一行都会调用,系统语言和用户选择都缓存起来
 private let systemPrefersChinese = (Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
+
+private enum LanguageCache {
+    private static let lock = NSLock()
+    private static var value = UserDefaults.standard.string(forKey: Prefs.langKey) ?? "auto"
+    private static let observer: NSObjectProtocol = {
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
+            let next = UserDefaults.standard.string(forKey: Prefs.langKey) ?? "auto"
+            lock.lock()
+            value = next
+            lock.unlock()
+        }
+    }()
+
+    static var current: String {
+        _ = observer
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
 
 enum Prefs {
     static let langKey = "lang"
@@ -28,8 +48,15 @@ func fmtBytes(_ b: UInt64) -> String {
     let gb = 1024.0 * 1024 * 1024
     let mb = 1024.0 * 1024
     if d >= gb { return String(format: "%.2f GB", d / gb) }
-    if d >= mb { return String(format: "%.0f MB", d / mb) }
-    if d >= 1024 { return String(format: "%.0f KB", d / 1024) }
+    if d >= mb {
+        // 1023.5 MB 会四舍五入成 1024 MB,进到下一档
+        if d / mb >= 1023.5 { return String(format: "%.2f GB", d / gb) }
+        return String(format: "%.0f MB", d / mb)
+    }
+    if d >= 1024 {
+        if d / 1024 >= 1023.5 { return String(format: "%.0f MB", d / mb) }
+        return String(format: "%.0f KB", d / 1024)
+    }
     return "\(b) B"
 }
 

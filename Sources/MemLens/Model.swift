@@ -20,7 +20,8 @@ struct Row: Identifiable, Hashable {
     var processCount: Int { pids.count }
     var sortPID: Int32 { pids.count == 1 ? pids[0] : (appPID ?? pids.min() ?? 0) }
     var isUnknown: Bool { unknownCount == pids.count }
-    var pidText: String { pids.count == 1 ? String(pids[0]) : (appPID.map(String.init) ?? "—") }
+    /// 多进程分组也显示一个代表 PID(应用主进程,否则最小 PID),避免整列都是「—」
+    var pidText: String { pids.isEmpty ? "—" : String(sortPID) }
     var memoryText: String { isUnknown ? "—" : fmtBytes(footprint) }
     var residentText: String { resident == 0 ? "—" : fmtBytes(resident) }
 
@@ -67,8 +68,9 @@ enum ProcessGrouper {
         let filtered = q.isEmpty ? procs : procs.filter { p in
             p.name.lowercased().contains(q)
                 || (p.appName?.lowercased().contains(q) ?? false)
-                || String(p.pid) == q
-                || p.user.lowercased() == q
+                || String(p.pid).hasPrefix(q)
+                || p.user.lowercased().contains(q)
+                || p.path.lowercased().contains(q)
         }
         guard grouped else { return filtered.map(Row.init(process:)) }
 

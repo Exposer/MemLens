@@ -21,7 +21,7 @@ extension MemorySnapshot {
                              "Physical memory used by compressed data; \(fmtBytes(compressedOriginal)) before compression")),
             Segment(id: "cache", name: tr("已缓存文件", "Cached Files"), value: cachedFiles, color: .teal,
                     help: tr("最近读过的文件缓存,有程序需要时系统会立即回收", "Recently used file data; reclaimed instantly when needed")),
-            Segment(id: "free", name: tr("空闲", "Free"), value: freePages, color: Color.secondary.opacity(0.25),
+            Segment(id: "free", name: tr("空闲", "Free"), value: freePages, color: Color.secondary.opacity(0.45),
                     help: tr("完全没有被使用的内存", "Completely unused memory")),
         ]
     }
@@ -167,7 +167,7 @@ struct PressureBadge: View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 9, height: 9)
             Text(tr("内存压力:", "Pressure: ") + level.title)
-            Text("\(Int(percent))%").monospacedDigit().foregroundStyle(.secondary)
+            Text("\(Int(percent.rounded()))%").monospacedDigit().foregroundStyle(.secondary)
         }
         .font(.callout)
         .padding(.horizontal, 10).padding(.vertical, 4)

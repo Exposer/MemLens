@@ -22,6 +22,13 @@
 - The menu bar panel's Purge button is disabled while a purge is running, so it can't start twice / 清理进行中时菜单栏面板的「清理缓存」按钮会变灰,不会重复启动
 - In English, the quit confirmation and protected-process alert separate names with commas instead of the Chinese `、` / 英文界面里退出确认和受保护进程提示中的名称改用逗号分隔,不再用中文顿号
 - App bundle paths with a trailing slash are now grouped as the same app / 带结尾斜杠的 bundle 路径现在也能正确归到同一个应用分组
+- Grouped rows with several processes showed "—" in the PID column; they now show the app's main PID, or the smallest PID when there is no app process / 多进程分组行的 PID 列原来显示「—」,现在显示应用主进程 PID,没有应用进程时显示最小 PID
+- Search matches a PID prefix, a user-name substring and the executable path, so typing part of a PID finds the process / 搜索支持 PID 前缀、用户名片段和可执行文件路径,输入一部分 PID 也能找到进程
+- The Free Memory panel now falls back to SIGTERM when an app refuses to quit or is no longer reachable through NSRunningApplication / 「释放内存」面板在应用拒绝退出、或已经无法通过 NSRunningApplication 联系到它时,改为发送 SIGTERM
+- `top` is no longer capped at 5000 processes, treats a hung `top` as a timeout, and accepts a `0B` reading / `top` 不再限制最多 5000 个进程;`top` 卡住时会超时放弃;内存为 `0B` 的读数也能识别
+- Byte formatting no longer prints "1024 MB" or "1024 KB" when rounding crosses the next unit / 字节格式化在四舍五入跨过下一档时,不再显示「1024 MB」或「1024 KB」
+- Before sending a signal, MemLens re-checks that the PID is not a critical process, in case the PID was reused after confirmation / 发送信号前再次确认该 PID 不是关键进程,防止确认之后 PID 被复用
+- A second Purge click while one is already running is ignored / 清理缓存进行中时,再次点击会被忽略
 - "Free" memory counted speculative pages that are already part of Cached Files, so the memory bar and legend could add up to more than total RAM; speculative pages are now subtracted like `vm_stat` does / 「空闲」内存把已算在「已缓存文件」里的 speculative 页又算了一遍,内存条和图例合计可能超过总内存;现在和 `vm_stat` 一样减去 speculative 页
 - The Free Memory panel no longer lists Finder (it is relaunched at once), and batch quit now re-checks the protected-process list and never touches MemLens itself / 「释放内存」面板不再列出访达(退出后会被系统立刻重启),批量退出也会再次检查受保护进程,不会退出 MemLens 自己
 - Ending system processes as administrator no longer fails the whole batch when one of the processes has already exited / 以管理员身份结束系统进程时,其中一个进程已经退出不再导致整批报错
@@ -38,6 +45,9 @@
 
 ### Changed / 改进
 - Process scanning reuses one path buffer per scan and resolves each uid's user name and each bundle's display name only once per scan, cutting per-refresh allocations and lock lookups / 进程扫描每次复用同一个路径缓冲区,每个 uid 的用户名和每个 bundle 的显示名每次扫描只查一次,减少刷新时的内存分配和加锁查询
+- The history chart keeps stable point identities across refreshes, and `tr()` caches the language setting instead of reading UserDefaults on every call / 历史曲线在刷新之间保持稳定的点标识;`tr()` 缓存语言设置,不再每次调用都读 UserDefaults
+- The Free segment of the memory bar is easier to see, the pressure badge rounds its percentage, and a partly unreadable group says that its memory total is low / 内存条的「空闲」段更容易辨认,压力百分比改为四舍五入;分组里有读不到的进程时,会提示合计偏低
+- `make_app.sh` asks SwiftPM for the release binary path instead of assuming `$BUILD_DIR/release` / `make_app.sh` 改为向 SwiftPM 查询 release 二进制路径,不再假定在 `$BUILD_DIR/release`
 - `tr()` looks up the system language once instead of on every call (it runs for every row on every refresh) / `tr()` 只查一次系统语言,不再每次调用都查(每次刷新每一行都会调用)
 - The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
 - The Free Memory toolbar button now shows its title, and the menu bar panel has a "Free Memory…" button that opens it directly / 工具栏的「释放内存」按钮现在显示文字,菜单栏面板新增「释放内存…」按钮可直接打开该面板
