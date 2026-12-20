@@ -56,11 +56,39 @@ enum ProcessKiller {
         return denied.isEmpty ? .ok : .needsAdmin(denied)
     }
 
+    /// 进程的启动时间,格式与 `ps -o lstart=` 相同。PID 被复用后启动时间会变。
+    static func startTime(of pid: pid_t) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-p", String(pid), "-o", "lstart="]
+        p.environment = ["LC_ALL": "C", "PATH": "/bin:/usr/bin"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let s = String(decoding: data, as: UTF8.self)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        return s.isEmpty ? nil : s
+    }
+
     static func adminKill(_ pids: [pid_t], force: Bool, completion: @escaping (Bool, String) -> Void) {
-        let list = pids.map(String.init).joined(separator: " ")
-        // 逐个 kill 并忽略已经退出的进程,避免其中一个消失就让整批报错
+        // 在弹出管理员密码框之前记下每个进程的启动时间。密码框可能停留很久,
+        // 期间原进程退出后 PID 可能被别的进程复用,不能只按 PID 结束。
         let sig = force ? "-9" : "-15"
-        AdminRunner.run("for p in \(list); do /bin/kill \(sig) $p 2>/dev/null; done; true", completion: completion)
+        let checks = pids.compactMap { pid -> String? in
+            guard let started = startTime(of: pid) else { return nil }
+            let quoted = started.replacingOccurrences(of: "'", with: "")
+            return "now=$(LC_ALL=C /bin/ps -p \(pid) -o lstart= 2>/dev/null | /usr/bin/tr -s '[:space:]' ' ' | /usr/bin/sed 's/^ //; s/ $//'); if [ \"$now\" = '\(quoted)' ]; then /bin/kill \(sig) \(pid) 2>/dev/null; fi;"
+        }
+        guard !checks.isEmpty else {
+            completion(true, "")
+            return
+        }
+        // 逐个处理并忽略已经退出的进程,避免其中一个消失就让整批报错
+        AdminRunner.run(checks.joined(separator: " ") + " true", completion: completion)
     }
 }
 

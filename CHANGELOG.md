@@ -15,6 +15,13 @@
 - Minimize or close the main window to the menu bar: the Dock icon is hidden until the window is reopened from the menu bar item (can be turned off in Settings) / 最小化或关闭主窗口时隐藏到菜单栏:Dock 图标随之隐藏,从菜单栏重新打开窗口时恢复(可在设置里关闭)
 
 ### Fixed / 修复
+- With "Minimize to the menu bar" on, ⌘M / Window › Minimize is intercepted in `performMiniaturize:` and hides the main window before it miniaturizes, so the Dock icon stays hidden. / 开启「最小化到菜单栏」时,⌘M 或「窗口 › 最小化」在 `performMiniaturize:` 中被拦截,窗口缩进 Dock 之前就隐藏主窗口,Dock 图标保持隐藏。
+- Ending processes as administrator checks that each PID still belongs to the process confirmed by the user, so a reused PID is not signaled. / 以管理员身份结束进程时,会确认每个 PID 仍属于用户确认的进程,避免结束复用了该 PID 的其它进程。
+- Ending system processes as administrator: the error alert now actually appears when the kill fails (setting it inside the old alert's action was swallowed while that alert dismissed), the selection is cleared and the list refreshes after the processes exit; quitting apps from the Free Memory panel now falls back to a terminate signal when an app refuses the graceful quit request / 以管理员身份结束系统进程:结束失败时错误提示现在能真正弹出(之前在上一个弹窗的动作里设置,会被随后的关闭清掉),结束后清除选中项并在进程退出后刷新列表;「释放内存」面板退出应用时,若应用不接受正常退出请求会再发送终止信号
+- After purging or quitting from the Free Memory panel, the before/after comparison invalidates the `top` cache first, so system-process numbers in the comparison aren't stale; quitting from the main list also invalidates it / 在「释放内存」面板清理缓存或退出应用后,前后对比会先作废 `top` 缓存,对比里的系统进程数值不再过时;从主列表退出进程后也会作废它
+- The menu bar panel's Purge button is disabled while a purge is running, so it can't start twice / 清理进行中时菜单栏面板的「清理缓存」按钮会变灰,不会重复启动
+- In English, the quit confirmation and protected-process alert separate names with commas instead of the Chinese `、` / 英文界面里退出确认和受保护进程提示中的名称改用逗号分隔,不再用中文顿号
+- App bundle paths with a trailing slash are now grouped as the same app / 带结尾斜杠的 bundle 路径现在也能正确归到同一个应用分组
 - "Free" memory counted speculative pages that are already part of Cached Files, so the memory bar and legend could add up to more than total RAM; speculative pages are now subtracted like `vm_stat` does / 「空闲」内存把已算在「已缓存文件」里的 speculative 页又算了一遍,内存条和图例合计可能超过总内存;现在和 `vm_stat` 一样减去 speculative 页
 - The Free Memory panel no longer lists Finder (it is relaunched at once), and batch quit now re-checks the protected-process list and never touches MemLens itself / 「释放内存」面板不再列出访达(退出后会被系统立刻重启),批量退出也会再次检查受保护进程,不会退出 MemLens 自己
 - Ending system processes as administrator no longer fails the whole batch when one of the processes has already exited / 以管理员身份结束系统进程时,其中一个进程已经退出不再导致整批报错
@@ -30,6 +37,7 @@
 - Process-list enumeration retries if processes start during the sysctl read, and batch-quit confirmation now acts on the exact app list and estimate shown / 进程列表读取期间若有新进程启动会重试;批量退出确认现在会严格按确认框显示的应用列表和预计释放量执行
 
 ### Changed / 改进
+- Process scanning reuses one path buffer per scan and resolves each uid's user name and each bundle's display name only once per scan, cutting per-refresh allocations and lock lookups / 进程扫描每次复用同一个路径缓冲区,每个 uid 的用户名和每个 bundle 的显示名每次扫描只查一次,减少刷新时的内存分配和加锁查询
 - `tr()` looks up the system language once instead of on every call (it runs for every row on every refresh) / `tr()` 只查一次系统语言,不再每次调用都查(每次刷新每一行都会调用)
 - The menu bar item shows a memory chip icon next to the used %, so it's recognizable once the app is hidden there / 菜单栏图标在已使用百分比旁加上内存条图标,隐藏到菜单栏后更容易认出来
 - The Free Memory toolbar button now shows its title, and the menu bar panel has a "Free Memory…" button that opens it directly / 工具栏的「释放内存」按钮现在显示文字,菜单栏面板新增「释放内存…」按钮可直接打开该面板

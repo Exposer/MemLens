@@ -94,8 +94,16 @@ struct ContentView: View {
             case .admin(let pids, let force):
                 Button(tr("以管理员身份结束", "End as Administrator"), role: .destructive) {
                     ProcessKiller.adminKill(pids, force: force) { ok, msg in
-                        if !ok && !msg.isEmpty { alert = .info(msg) }
-                        monitor.refresh()
+                        if ok {
+                            selection.removeAll()
+                            monitor.invalidateTop()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { monitor.refresh() }
+                        } else if !msg.isEmpty {
+                            // 等当前弹窗收起后再弹,否则新弹窗会被随后的 dismiss 立刻清掉
+                            DispatchQueue.main.async { alert = .info(msg) }
+                        } else {
+                            monitor.refresh()
+                        }
                     }
                 }
                 Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -121,7 +129,8 @@ struct ContentView: View {
 
     private var quitTitle: String {
         guard let pq = pendingQuit else { return "" }
-        let names = pq.rows.prefix(3).map(\.name).joined(separator: "、")
+        let sep = tr("、", ", ")
+        let names = pq.rows.prefix(3).map(\.name).joined(separator: sep)
         let more = pq.rows.count > 3 ? tr(" 等 \(pq.rows.count) 项", " and \(pq.rows.count - 3) more") : ""
         return (pq.force ? tr("强制退出 ", "Force quit ") : tr("退出 ", "Quit ")) + names + more + "?"
     }
@@ -150,10 +159,12 @@ struct ContentView: View {
         switch ProcessKiller.quit(pq.rows, force: pq.force, lookup: procLookup) {
         case .ok:
             selection.removeAll()
+            monitor.invalidateTop()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { monitor.refresh() }
         case .protected(let names):
-            alert = .info(tr("「\(names.joined(separator: "、"))」是系统关键进程,结束它会导致系统崩溃或注销,MemLens 不允许这样做。",
-                             "\(names.joined(separator: ", ")) is critical to macOS; ending it would crash the system or log you out, so MemLens won't."))
+            let sep = tr("、", ", ")
+            alert = .info(tr("「\(names.joined(separator: sep))」是系统关键进程,结束它会导致系统崩溃或注销,MemLens 不允许这样做。",
+                             "\(names.joined(separator: sep)) is critical to macOS; ending it would crash the system or log you out, so MemLens won't."))
         case .needsAdmin(let pids):
             alert = .admin(pids: pids, force: pq.force)
         }

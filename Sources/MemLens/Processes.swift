@@ -50,27 +50,53 @@ enum ProcessScanner {
 
     /// NSWorkspace 给的 bundle 路径也可能是嵌套的 Helper.app,同样归到最外层
     static func outermostBundle(_ bundlePath: String) -> String? {
-        guard bundlePath.hasSuffix(".app") else { return nil }
-        return appBundlePath(fromExecutable: bundlePath + "/")
+        var p = bundlePath
+        while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+        guard p.hasSuffix(".app") else { return nil }
+        return appBundlePath(fromExecutable: p + "/")
     }
 
     static func scan(apps: [pid_t: AppMeta], top: TopSampler?) -> [ProcInfo] {
         var result: [ProcInfo] = []
         // proc_pid_rusage 只能读当前用户自己的进程;其他用户先标记 unavailable,交给 top 补齐
         let mine = uid_t(geteuid())
+        // 每次扫描复用同一个路径缓冲;用户名和 bundle 显示名也只在本次扫描内各查一次
+        var pathBuffer = [CChar](repeating: 0, count: 4096)   // PROC_PIDPATHINFO_MAXSIZE
+        var users: [uid_t: String] = [:]
+        var bundleNames: [String: String] = [:]
 
         for kp in listKinfo() {
             let pid = kp.kp_proc.p_pid
             let uid = kp.kp_eproc.e_ucred.cr_uid
-            let path = pidPath(pid)
+            let path = pidPath(pid, buffer: &pathBuffer)
             let comm = commName(kp)
             let name = path.isEmpty ? comm : (path as NSString).lastPathComponent
             let meta = apps[pid]
             let bundle = meta?.bundlePath.flatMap(outermostBundle)
                 ?? (path.isEmpty ? nil : appBundlePath(fromExecutable: path))
             let isBundleMain = meta != nil && bundle != nil && meta?.bundlePath == bundle
-            let appName = meta?.name ?? bundle.map { BundleNameCache.shared.name(for: $0) }
-            let user = userName(uid)
+            let appName: String?
+            if let n = meta?.name {
+                appName = n
+            } else if let b = bundle {
+                if let n = bundleNames[b] {
+                    appName = n
+                } else {
+                    let n = BundleNameCache.shared.name(for: b)
+                    bundleNames[b] = n
+                    appName = n
+                }
+            } else {
+                appName = nil
+            }
+            let user: String
+            if let u = users[uid] {
+                user = u
+            } else {
+                let u = userName(uid)
+                users[uid] = u
+                user = u
+            }
 
             var fp: UInt64 = 0, rs: UInt64 = 0
             var src = ProcInfo.Source.unavailable
@@ -124,10 +150,9 @@ enum ProcessScanner {
         }
     }
 
-    private static func pidPath(_ pid: pid_t) -> String {
-        var buf = [CChar](repeating: 0, count: 4096)   // PROC_PIDPATHINFO_MAXSIZE
-        let n = proc_pidpath(pid, &buf, UInt32(buf.count))
-        return n > 0 ? String(cString: buf) : ""
+    private static func pidPath(_ pid: pid_t, buffer: inout [CChar]) -> String {
+        let n = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        return n > 0 ? String(cString: buffer) : ""
     }
 
     /// 只能读到当前用户自己的进程;root 等其他用户的进程会失败,由 top 补齐

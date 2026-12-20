@@ -70,6 +70,26 @@ final class TopSamplerTests: XCTestCase {
         _ = sampler.footprints(for: [10, 11])
         XCTAssertEqual(samples, 2)
     }
+
+    func testPIDMissingFromTopIsNotAskedRepeatedly() {
+        var now: TimeInterval = 0
+        var samples = 0
+        let sampler = TopSampler(maxAge: 10, minAge: 3, sample: {
+            samples += 1
+            return [10: 100]
+        }, clock: { now })
+
+        _ = sampler.footprints(for: [10])
+        now = 3
+        _ = sampler.footprints(for: [10, 11])   // 11 没在 top 结果里,重跑一次
+        XCTAssertEqual(samples, 2)
+        now = 7
+        _ = sampler.footprints(for: [10, 11])   // 上次已问过 11,不再提前重跑
+        XCTAssertEqual(samples, 2)
+        now = 13
+        _ = sampler.footprints(for: [10, 11])   // 超过 maxAge 才重跑
+        XCTAssertEqual(samples, 3)
+    }
 }
 
 final class GroupingTests: XCTestCase {
@@ -133,6 +153,7 @@ final class GroupingTests: XCTestCase {
             "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app"),
             "/Applications/Google Chrome.app")
         XCTAssertEqual(ProcessScanner.outermostBundle("/Applications/Safari.app"), "/Applications/Safari.app")
+        XCTAssertEqual(ProcessScanner.outermostBundle("/Applications/Safari.app/"), "/Applications/Safari.app")
         XCTAssertNil(ProcessScanner.outermostBundle("/usr/libexec/foo"))
     }
 
@@ -177,6 +198,31 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(fmtBytes(3 * 1024 * 1024 * 1024 / 2), "1.50 GB")
         XCTAssertEqual(fmtDelta(100 * 1024 * 1024, 300 * 1024 * 1024), "+200 MB")
         XCTAssertEqual(fmtDelta(300 * 1024 * 1024, 100 * 1024 * 1024), "−200 MB")
+    }
+}
+
+final class MemorySnapshotTests: XCTestCase {
+    private func snapshot(free: UInt64, purgeable: UInt64, internalPages: UInt64,
+                          external: UInt64, wired: UInt64, compressed: UInt64) -> MemorySnapshot {
+        MemorySnapshot(total: 1000, freePages: free, active: 100, inactive: 100, speculative: 10,
+                       wired: wired, compressed: compressed, compressedOriginal: compressed * 2,
+                       purgeable: purgeable, external: external, internalPages: internalPages,
+                       swapUsed: 0, swapTotal: 0, pressure: .normal, pressurePercent: 20)
+    }
+
+    func testMemoryAccountingMatchesActivityMonitor() {
+        let m = snapshot(free: 100, purgeable: 20, internalPages: 350, external: 300, wired: 200, compressed: 50)
+        XCTAssertEqual(m.appMemory, 330)      // 匿名页 − 可清除页
+        XCTAssertEqual(m.cachedFiles, 320)    // 文件页 + 可清除页
+        XCTAssertEqual(m.used, 580)           // App + 联动 + 压缩
+        XCTAssertEqual(m.available, 420)      // 总量 − 已使用
+        XCTAssertEqual(m.segments.reduce(0) { $0 + $1.value }, 1000)
+    }
+
+    func testPurgeableLargerThanInternalDoesNotUnderflow() {
+        let m = snapshot(free: 100, purgeable: 20, internalPages: 10, external: 300, wired: 200, compressed: 50)
+        XCTAssertEqual(m.appMemory, 0)
+        XCTAssertEqual(m.used, 250)
     }
 }
 

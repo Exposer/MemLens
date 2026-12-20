@@ -79,10 +79,17 @@ final class MemoryMonitor: ObservableObject {
         }
     }
 
+    /// 作废缓存的 top 结果,让下一轮扫描重新运行 top(进程表变化后用)
+    func invalidateTop() {
+        queue.async { [weak self] in self?.topSampler.invalidate() }
+    }
+
     /// 执行完释放操作后,等一会儿再采样,对比前后
     func reportChange(since before: MemorySnapshot?, after delay: Double, completion: @escaping (String) -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
+            // 先让 top 重跑,对比里的系统进程数值才是操作后的
+            self.invalidateTop()
             // 刚好有一次采样在进行时,它可能是操作前开始的,所以再多等一次
             self.refresh {
                 self.refresh {
@@ -108,11 +115,15 @@ final class MemoryMonitor: ObservableObject {
     /// 退出一批应用(优雅退出,有未保存文档的应用会自己弹窗询问)
     func quitApps(_ rows: [Row], completion: @escaping (String) -> Void) {
         let before = memory
-        queue.async { [weak self] in self?.topSampler.invalidate() }   // 进程表变了,下一轮直接用新的 top 结果
+        invalidateTop()   // 进程表变了,下一轮直接用新的 top 结果
         // 再检查一次:受保护进程、自己和访达一律不退出
         let lookup = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
         for r in rows where ProcessKiller.isQuitCandidate(r, lookup: lookup) {
-            if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }
+            if let pid = r.appPID, let app = NSRunningApplication(processIdentifier: pid), app.terminate() {
+                continue
+            }
+            // 不接受正常退出请求的应用,退回发终止信号(仍然走受保护检查)
+            _ = ProcessKiller.quit([r], force: false, lookup: lookup)
         }
         reportChange(since: before, after: 3, completion: completion)
     }
